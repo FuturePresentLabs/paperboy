@@ -1,5 +1,6 @@
 mod cli;
 mod feed;
+mod format;
 mod opml;
 mod state;
 
@@ -8,6 +9,9 @@ use clap::Parser;
 use std::path::PathBuf;
 
 use cli::{Cli, Commands, TopicAction};
+use format::{
+    format_article_list, format_fetch, format_summary, SummaryData, TopicSummary,
+};
 use state::AppState;
 
 fn load_state(state_file: &Option<String>) -> Result<(AppState, Option<PathBuf>)> {
@@ -34,6 +38,7 @@ fn save_state(state: &AppState, custom_path: &Option<PathBuf>) -> Result<()> {
 fn main() -> Result<()> {
     let cli = Cli::parse();
     let (mut state, custom_path) = load_state(&cli.state_file)?;
+    let fmt = cli.format;
 
     match cli.command {
         Commands::Topic { action } => match action {
@@ -109,18 +114,7 @@ fn main() -> Result<()> {
                 None => articles,
             };
 
-            if articles.is_empty() {
-                println!("No articles found.");
-            } else {
-                for a in &articles {
-                    let seen_marker = if a.seen { " [read]" } else { "" };
-                    let date = a
-                        .published
-                        .map(|d| d.format("%Y-%m-%d").to_string())
-                        .unwrap_or_default();
-                    println!("{} | {} | {} | {}{}", a.id, a.topic, date, a.title, seen_marker);
-                }
-            }
+            print!("{}", format_article_list(&articles, fmt));
         }
 
         Commands::Fetch { ids } => {
@@ -135,12 +129,7 @@ fn main() -> Result<()> {
                         eprintln!("Fetching: {} ({})", title, url);
                         match feed::fetch_article_as_markdown(&url) {
                             Ok(md) => {
-                                println!("# {}\n", title);
-                                println!("**Source:** {}\n", url);
-                                println!("---\n");
-                                println!("{}", md);
-                                println!("\n---\n");
-
+                                print!("{}", format_fetch(&title, &url, &md, fmt));
                                 state.mark_seen(&article_id);
                             }
                             Err(e) => {
@@ -163,14 +152,7 @@ fn main() -> Result<()> {
             if results.is_empty() {
                 println!("No articles matching '{}'", term);
             } else {
-                for a in &results {
-                    let seen_marker = if a.seen { " [read]" } else { "" };
-                    let date = a
-                        .published
-                        .map(|d| d.format("%Y-%m-%d").to_string())
-                        .unwrap_or_default();
-                    println!("{} | {} | {} | {}{}", a.id, a.topic, date, a.title, seen_marker);
-                }
+                print!("{}", format_article_list(&results, fmt));
             }
         }
 
@@ -204,10 +186,45 @@ fn main() -> Result<()> {
             save_state(&state, &custom_path)?;
             println!("Imported {} feed(s) from '{}'", count, file);
 
-            // Print summary of topics
             for topic in state.topics.values() {
                 println!("  {} ({} feed(s))", topic.name, topic.feeds.len());
             }
+        }
+
+        Commands::Export => {
+            print!("{}", opml::export_opml(&state));
+        }
+
+        Commands::Summary => {
+            let mut topic_summaries: Vec<TopicSummary> = state
+                .topics
+                .values()
+                .map(|t| {
+                    let articles = state.articles_for_topic(&t.name);
+                    let unread = articles.iter().filter(|a| !a.seen).count();
+                    TopicSummary {
+                        name: t.name.clone(),
+                        feeds: t.feeds.len(),
+                        articles: articles.len(),
+                        unread,
+                    }
+                })
+                .collect();
+            topic_summaries.sort_by(|a, b| a.name.cmp(&b.name));
+
+            let total_feeds: usize = topic_summaries.iter().map(|t| t.feeds).sum();
+            let total_articles = state.articles.len();
+            let unread_articles = state.articles.values().filter(|a| !a.seen).count();
+
+            let summary = SummaryData {
+                topics: topic_summaries,
+                total_feeds,
+                total_articles,
+                unread_articles,
+                read_articles: total_articles - unread_articles,
+            };
+
+            print!("{}", format_summary(&summary, fmt));
         }
     }
 

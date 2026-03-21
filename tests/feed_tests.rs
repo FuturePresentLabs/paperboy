@@ -4,7 +4,10 @@ use tempfile::TempDir;
 fn with_state(dir: &TempDir) -> Command {
     let mut cmd = Command::cargo_bin("paperboy").unwrap();
     let state_file = dir.path().join("state.json");
-    cmd.arg("--state-file").arg(state_file.to_str().unwrap());
+    cmd.arg("--state-file")
+        .arg(state_file.to_str().unwrap())
+        .arg("--format")
+        .arg("plain");
     cmd
 }
 
@@ -158,11 +161,17 @@ fn test_fetch_renders_markdown_from_real_article() {
     let first_line = stdout.lines().next().expect("Expected at least one article");
     let article_id = first_line.split(" | ").next().unwrap().trim();
 
-    // Fetch the article and verify markdown output
-    let fetch_output = with_state(&dir)
-        .args(["fetch", article_id])
-        .output()
-        .expect("failed to run paperboy fetch");
+    // Fetch the article in markdown format and verify output
+    let fetch_output = {
+        let mut cmd = Command::cargo_bin("paperboy").unwrap();
+        let state_file = dir.path().join("state.json");
+        cmd.arg("--state-file")
+            .arg(state_file.to_str().unwrap())
+            .arg("--format")
+            .arg("md")
+            .args(["fetch", article_id]);
+        cmd.output().expect("failed to run paperboy fetch")
+    };
 
     let fetch_stdout = String::from_utf8_lossy(&fetch_output.stdout);
     let fetch_stderr = String::from_utf8_lossy(&fetch_output.stderr);
@@ -187,12 +196,29 @@ fn test_fetch_renders_markdown_from_real_article() {
         "Expected source URL in output"
     );
 
-    // Should contain markdown content (links, text, etc.)
-    // Markdown typically has [] for links or other formatting
+    // Should contain substantial content
     assert!(
         fetch_stdout.len() > 200,
         "Expected substantial markdown content, got {} bytes",
         fetch_stdout.len()
+    );
+
+    // Also test JSON format output
+    let json_output = {
+        let mut cmd = Command::cargo_bin("paperboy").unwrap();
+        let state_file = dir.path().join("state.json");
+        cmd.arg("--state-file")
+            .arg(state_file.to_str().unwrap())
+            .arg("--format")
+            .arg("json")
+            .args(["fetch", article_id]);
+        cmd.output().expect("failed to run paperboy fetch --format json")
+    };
+    let json_stdout = String::from_utf8_lossy(&json_output.stdout);
+    assert!(
+        json_stdout.contains("\"title\"") && json_stdout.contains("\"content\""),
+        "JSON format should have title and content fields: {}",
+        &json_stdout[..500.min(json_stdout.len())]
     );
 }
 

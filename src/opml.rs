@@ -131,6 +131,39 @@ pub fn import_opml(
     Ok(count)
 }
 
+/// Export state topics/feeds as OPML XML string.
+pub fn export_opml(state: &AppState) -> String {
+    let mut out = String::from(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<opml version=\"2.0\">\n  <head><title>Paperboy Feeds</title></head>\n  <body>\n",
+    );
+
+    let mut topics: Vec<_> = state.topics.values().collect();
+    topics.sort_by(|a, b| a.name.cmp(&b.name));
+
+    for topic in topics {
+        out.push_str(&format!("    <outline text=\"{}\">\n", xml_escape(&topic.name)));
+        for feed_url in &topic.feeds {
+            out.push_str(&format!(
+                "      <outline text=\"{}\" type=\"rss\" xmlUrl=\"{}\"/>\n",
+                xml_escape(feed_url),
+                xml_escape(feed_url),
+            ));
+        }
+        out.push_str("    </outline>\n");
+    }
+
+    out.push_str("  </body>\n</opml>\n");
+    out
+}
+
+fn xml_escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
 /// Convert a category name to a lowercase slug for use as a topic name.
 fn slug(s: &str) -> String {
     s.to_lowercase()
@@ -256,5 +289,56 @@ mod tests {
         // Should not duplicate feeds
         let tech = &state.topics["tech"];
         assert_eq!(tech.feeds.len(), 2);
+    }
+
+    #[test]
+    fn test_export_opml_empty_state() {
+        let state = AppState::default();
+        let xml = export_opml(&state);
+        assert!(xml.contains("<opml"));
+        assert!(xml.contains("</opml>"));
+        assert!(xml.contains("<body>"));
+    }
+
+    #[test]
+    fn test_export_opml_with_topics() {
+        let mut state = AppState::default();
+        state.add_topic("rust", "https://blog.rust-lang.org/feed.xml").unwrap();
+        state.add_topic("rust", "https://this-week-in-rust.org/atom.xml").unwrap();
+        state.add_topic("news", "https://feeds.bbci.co.uk/news/rss.xml").unwrap();
+
+        let xml = export_opml(&state);
+        assert!(xml.contains("xmlUrl=\"https://blog.rust-lang.org/feed.xml\""));
+        assert!(xml.contains("xmlUrl=\"https://this-week-in-rust.org/atom.xml\""));
+        assert!(xml.contains("xmlUrl=\"https://feeds.bbci.co.uk/news/rss.xml\""));
+        assert!(xml.contains("text=\"news\""));
+        assert!(xml.contains("text=\"rust\""));
+    }
+
+    #[test]
+    fn test_export_opml_xml_escaping() {
+        let mut state = AppState::default();
+        state.add_topic("r&d", "https://example.com/feed?a=1&b=2").unwrap();
+
+        let xml = export_opml(&state);
+        assert!(xml.contains("r&amp;d"), "Topic name should be escaped: {}", xml);
+        assert!(xml.contains("a=1&amp;b=2"), "URL should be escaped: {}", xml);
+    }
+
+    #[test]
+    fn test_export_import_roundtrip() {
+        let mut state = AppState::default();
+        state.add_topic("rust", "https://blog.rust-lang.org/feed.xml").unwrap();
+        state.add_topic("rust", "https://this-week-in-rust.org/atom.xml").unwrap();
+        state.add_topic("news", "https://feeds.bbci.co.uk/news/rss.xml").unwrap();
+
+        let xml = export_opml(&state);
+        let feeds = parse_opml(&xml).unwrap();
+
+        assert_eq!(feeds.len(), 3);
+        let urls: Vec<&str> = feeds.iter().map(|f| f.xml_url.as_str()).collect();
+        assert!(urls.contains(&"https://blog.rust-lang.org/feed.xml"));
+        assert!(urls.contains(&"https://this-week-in-rust.org/atom.xml"));
+        assert!(urls.contains(&"https://feeds.bbci.co.uk/news/rss.xml"));
     }
 }

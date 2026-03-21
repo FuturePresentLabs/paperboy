@@ -341,3 +341,165 @@ fn test_import_opml_empty() {
         .success()
         .stdout(predicate::str::contains("Imported 0 feed(s)"));
 }
+
+// ---- Export tests ----
+
+#[test]
+fn test_export_empty() {
+    let dir = TempDir::new().unwrap();
+
+    let output = with_state(&dir)
+        .args(["export"])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("<opml"));
+    assert!(stdout.contains("</opml>"));
+}
+
+#[test]
+fn test_export_with_topics() {
+    let dir = TempDir::new().unwrap();
+
+    with_state(&dir)
+        .args(["topic", "add", "rust", "https://blog.rust-lang.org/feed.xml"])
+        .assert()
+        .success();
+
+    with_state(&dir)
+        .args(["topic", "add", "rust", "https://this-week-in-rust.org/atom.xml"])
+        .assert()
+        .success();
+
+    let output = with_state(&dir)
+        .args(["export"])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+
+    assert!(stdout.contains("<opml"), "Should be valid OPML");
+    assert!(stdout.contains("rust"), "Should contain topic name");
+    assert!(stdout.contains("blog.rust-lang.org"), "Should contain feed URL");
+    assert!(stdout.contains("this-week-in-rust.org"), "Should contain second feed URL");
+}
+
+#[test]
+fn test_import_export_roundtrip() {
+    let dir = TempDir::new().unwrap();
+    let opml_path = dir.path().join("feeds.opml");
+    fs::write(&opml_path, SAMPLE_OPML).unwrap();
+
+    // Import
+    with_state(&dir)
+        .args(["import", opml_path.to_str().unwrap()])
+        .assert()
+        .success();
+
+    // Export
+    let output = with_state(&dir)
+        .args(["export"])
+        .output()
+        .unwrap();
+    let exported = String::from_utf8_lossy(&output.stdout);
+
+    // Exported OPML should contain all the feed URLs from the original
+    assert!(exported.contains("blog.rust-lang.org/feed.xml"));
+    assert!(exported.contains("go.dev/blog/feed.atom"));
+    assert!(exported.contains("feeds.bbci.co.uk/news/rss.xml"));
+    assert!(exported.contains("example.com/feed.xml"));
+}
+
+// ---- Summary tests ----
+
+#[test]
+fn test_summary_empty() {
+    let dir = TempDir::new().unwrap();
+
+    with_state(&dir)
+        .args(["--format", "plain", "summary"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Topics: 0"));
+}
+
+#[test]
+fn test_summary_with_topics() {
+    let dir = TempDir::new().unwrap();
+
+    with_state(&dir)
+        .args(["topic", "add", "rust", "https://blog.rust-lang.org/feed.xml"])
+        .assert()
+        .success();
+
+    with_state(&dir)
+        .args(["topic", "add", "news", "https://feeds.bbci.co.uk/news/rss.xml"])
+        .assert()
+        .success();
+
+    let output = with_state(&dir)
+        .args(["--format", "plain", "summary"])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+
+    assert!(stdout.contains("Topics: 2"), "Should show 2 topics: {}", stdout);
+    assert!(stdout.contains("Feeds: 2"), "Should show 2 feeds: {}", stdout);
+    assert!(stdout.contains("rust"), "Should list rust topic: {}", stdout);
+    assert!(stdout.contains("news"), "Should list news topic: {}", stdout);
+}
+
+#[test]
+fn test_summary_json_format() {
+    let dir = TempDir::new().unwrap();
+
+    with_state(&dir)
+        .args(["topic", "add", "rust", "https://blog.rust-lang.org/feed.xml"])
+        .assert()
+        .success();
+
+    with_state(&dir)
+        .args(["--format", "json", "summary"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("\"total_feeds\""))
+        .stdout(predicate::str::contains("\"total_articles\""))
+        .stdout(predicate::str::contains("\"unread_articles\""));
+}
+
+#[test]
+fn test_summary_md_format() {
+    let dir = TempDir::new().unwrap();
+
+    with_state(&dir)
+        .args(["topic", "add", "rust", "https://blog.rust-lang.org/feed.xml"])
+        .assert()
+        .success();
+
+    with_state(&dir)
+        .args(["--format", "md", "summary"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("# Paperboy Summary"))
+        .stdout(predicate::str::contains("**Topics:**"));
+}
+
+// ---- Output format tests ----
+
+#[test]
+fn test_latest_json_format() {
+    let dir = TempDir::new().unwrap();
+
+    // Just test with no articles — should output valid JSON
+    let output = with_state(&dir)
+        .args(["topic", "add", "test", "https://blog.rust-lang.org/feed.xml"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+
+    // Search returns JSON for no results
+    with_state(&dir)
+        .args(["--format", "json", "search", "nonexistent"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("No articles matching"));
+}

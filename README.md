@@ -10,6 +10,21 @@ cargo install --path .
 
 ## Usage
 
+### Output format
+
+All commands support `--format <md|json|plain>` (default: `md`).
+
+```bash
+# Markdown table (default)
+paperboy latest rust
+
+# JSON for programmatic consumption
+paperboy --format json latest rust
+
+# Plain pipe-delimited text
+paperboy --format plain latest rust
+```
+
 ### Manage topics
 
 ```bash
@@ -44,8 +59,6 @@ paperboy latest --unseen
 paperboy latest -n 10
 ```
 
-Output format: `<id> | <topic> | <date> | <title> [read]`
-
 ### Render articles as markdown
 
 ```bash
@@ -68,7 +81,7 @@ paperboy search "async runtime"
 paperboy search "async runtime" --topic rust
 ```
 
-### Import from OPML
+### Import / Export OPML
 
 ```bash
 # Import feeds from an OPML file (categories become topics)
@@ -76,9 +89,22 @@ paperboy import feeds.opml
 
 # Set a custom default topic for uncategorized feeds
 paperboy import feeds.opml --default-topic misc
+
+# Export all topics/feeds as OPML
+paperboy export > my-feeds.opml
 ```
 
 OPML categories are converted to lowercase topic names. Feeds without a category go into "uncategorized" (or the `--default-topic` value). Importing is idempotent — duplicate feeds are skipped.
+
+### Summary
+
+```bash
+# Overview of topics, feeds, and article counts
+paperboy summary
+
+# As JSON
+paperboy --format json summary
+```
 
 ### Read state management
 
@@ -98,6 +124,7 @@ State is stored in `~/.cache/paperboy/state.json`. Use `--state-file <path>` to 
 - **Articles** — individual feed entries, tracked by short ID
 - **Read state** — articles are marked read when fetched; can be toggled manually
 - **Markdown output** — article HTML is converted to markdown for LLM consumption
+- **Output formats** — `md` (markdown tables), `json` (structured), `plain` (pipe-delimited)
 
 ## License
 

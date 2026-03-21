@@ -1,8 +1,16 @@
 use anyhow::{Context, Result};
 use chrono::Utc;
 use feed_rs::parser;
+use reqwest::blocking::Client;
 
 use crate::state::{short_id, AppState, ArticleEntry};
+
+fn http_client() -> Client {
+    Client::builder()
+        .redirect(reqwest::redirect::Policy::limited(10))
+        .build()
+        .expect("Failed to build HTTP client")
+}
 
 /// Refresh feeds for a given topic, adding new articles to state.
 /// Returns the number of new articles added.
@@ -32,7 +40,7 @@ pub fn refresh_all(state: &mut AppState) -> Result<usize> {
 
 /// Fetch a single feed URL and add entries to state under the given topic.
 fn fetch_feed(state: &mut AppState, topic_name: &str, feed_url: &str) -> Result<usize> {
-    let body = reqwest::blocking::get(feed_url)
+    let body = http_client().get(feed_url).send()
         .with_context(|| format!("Failed to fetch feed: {}", feed_url))?
         .bytes()
         .with_context(|| format!("Failed to read response from: {}", feed_url))?;
@@ -88,7 +96,7 @@ fn fetch_feed(state: &mut AppState, topic_name: &str, feed_url: &str) -> Result<
 
 /// Fetch an article URL and convert its HTML content to markdown.
 pub fn fetch_article_as_markdown(url: &str) -> Result<String> {
-    let body = reqwest::blocking::get(url)
+    let body = http_client().get(url).send()
         .with_context(|| format!("Failed to fetch article: {}", url))?
         .text()
         .with_context(|| format!("Failed to read article body: {}", url))?;

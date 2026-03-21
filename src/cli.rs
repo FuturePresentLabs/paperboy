@@ -1,11 +1,17 @@
 use clap::{Parser, Subcommand};
 
+use crate::format::OutputFormat;
+
 #[derive(Parser, Debug)]
 #[command(name = "paperboy", version, about = "RSS/Atom feed reader CLI built for LLMs")]
 pub struct Cli {
     /// Path to state file (defaults to ~/.cache/paperboy/state.json)
     #[arg(long, global = true)]
     pub state_file: Option<String>,
+
+    /// Output format
+    #[arg(long, short, global = true, default_value = "md")]
+    pub format: OutputFormat,
 
     #[command(subcommand)]
     pub command: Commands,
@@ -71,6 +77,12 @@ pub enum Commands {
         #[arg(long, default_value = "uncategorized")]
         default_topic: String,
     },
+
+    /// Export feeds as OPML
+    Export,
+
+    /// Show summary of topics, feeds, and articles
+    Summary,
 }
 
 #[derive(Subcommand, Debug)]
