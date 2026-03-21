@@ -18,6 +18,7 @@ url = { version = "2", features = ["serde"] }
 html2md = "0.2"
 anyhow = "1"
 regex = "1"
+quick-xml = "0.37"
 
 [dev-dependencies]
 tempfile = "3"

@@ -61,6 +61,16 @@ pub enum Commands {
         /// Comma-separated article IDs
         ids: String,
     },
+
+    /// Import feeds from an OPML file
+    Import {
+        /// Path to OPML file
+        file: String,
+
+        /// Default topic for feeds without a category
+        #[arg(long, default_value = "uncategorized")]
+        default_topic: String,
+    },
 }
 
 #[derive(Subcommand, Debug)]

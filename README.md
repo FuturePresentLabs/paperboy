@@ -68,6 +68,18 @@ paperboy search "async runtime"
 paperboy search "async runtime" --topic rust
 ```
 
+### Import from OPML
+
+```bash
+# Import feeds from an OPML file (categories become topics)
+paperboy import feeds.opml
+
+# Set a custom default topic for uncategorized feeds
+paperboy import feeds.opml --default-topic misc
+```
+
+OPML categories are converted to lowercase topic names. Feeds without a category go into "uncategorized" (or the `--default-topic` value). Importing is idempotent — duplicate feeds are skipped.
+
 ### Read state management
 
 ```bash

@@ -1094,6 +1094,7 @@ dependencies = [
  "feed-rs",
  "html2md",
  "predicates",
+ "quick-xml",
  "regex",
  "reqwest",
  "serde",

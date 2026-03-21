@@ -1,5 +1,6 @@
 mod cli;
 mod feed;
+mod opml;
 mod state;
 
 use anyhow::Result;
@@ -195,6 +196,18 @@ fn main() -> Result<()> {
                 }
             }
             save_state(&state, &custom_path)?;
+        }
+
+        Commands::Import { file, default_topic } => {
+            let path = std::path::Path::new(&file);
+            let count = opml::import_opml(&mut state, path, &default_topic)?;
+            save_state(&state, &custom_path)?;
+            println!("Imported {} feed(s) from '{}'", count, file);
+
+            // Print summary of topics
+            for topic in state.topics.values() {
+                println!("  {} ({} feed(s))", topic.name, topic.feeds.len());
+            }
         }
     }
 

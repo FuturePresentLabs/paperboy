@@ -1,5 +1,6 @@
 use assert_cmd::Command;
 use predicates::prelude::*;
+use std::fs;
 use tempfile::TempDir;
 
 fn paperboy() -> Command {
@@ -226,4 +227,117 @@ fn test_state_persists_across_invocations() {
         .success()
         .stdout(predicate::str::contains("music"))
         .stdout(predicate::str::contains("sailing"));
+}
+
+const SAMPLE_OPML: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<opml version="2.0">
+  <head><title>Test Feeds</title></head>
+  <body>
+    <outline text="Tech">
+      <outline text="Rust Blog" type="rss" xmlUrl="https://blog.rust-lang.org/feed.xml"/>
+      <outline text="Go Blog" type="rss" xmlUrl="https://go.dev/blog/feed.atom"/>
+    </outline>
+    <outline text="News">
+      <outline text="BBC" type="rss" xmlUrl="https://feeds.bbci.co.uk/news/rss.xml"/>
+    </outline>
+    <outline text="Solo Feed" type="rss" xmlUrl="https://example.com/feed.xml"/>
+  </body>
+</opml>"#;
+
+#[test]
+fn test_import_opml() {
+    let dir = TempDir::new().unwrap();
+    let opml_path = dir.path().join("feeds.opml");
+    fs::write(&opml_path, SAMPLE_OPML).unwrap();
+
+    with_state(&dir)
+        .args(["import", opml_path.to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Imported 4 feed(s)"));
+
+    // Verify topics were created
+    with_state(&dir)
+        .args(["topic", "list"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("tech"))
+        .stdout(predicate::str::contains("news"))
+        .stdout(predicate::str::contains("uncategorized"));
+}
+
+#[test]
+fn test_import_opml_custom_default_topic() {
+    let dir = TempDir::new().unwrap();
+    let opml_path = dir.path().join("feeds.opml");
+    fs::write(&opml_path, SAMPLE_OPML).unwrap();
+
+    with_state(&dir)
+        .args(["import", opml_path.to_str().unwrap(), "--default-topic", "misc"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Imported 4 feed(s)"));
+
+    // The uncategorized feed should be under "misc"
+    with_state(&dir)
+        .args(["topic", "list"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("misc"))
+        .stdout(predicate::str::contains("example.com"));
+}
+
+#[test]
+fn test_import_opml_idempotent() {
+    let dir = TempDir::new().unwrap();
+    let opml_path = dir.path().join("feeds.opml");
+    fs::write(&opml_path, SAMPLE_OPML).unwrap();
+
+    // Import twice
+    with_state(&dir)
+        .args(["import", opml_path.to_str().unwrap()])
+        .assert()
+        .success();
+
+    with_state(&dir)
+        .args(["import", opml_path.to_str().unwrap()])
+        .assert()
+        .success();
+
+    // Tech should still have exactly 2 feeds, not 4
+    let output = with_state(&dir)
+        .args(["topic", "list"])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+
+    // Count occurrences of feed URLs — each should appear once
+    assert_eq!(
+        stdout.matches("blog.rust-lang.org").count(),
+        1,
+        "Feed should not be duplicated"
+    );
+}
+
+#[test]
+fn test_import_opml_file_not_found() {
+    let dir = TempDir::new().unwrap();
+
+    with_state(&dir)
+        .args(["import", "/nonexistent/feeds.opml"])
+        .assert()
+        .failure();
+}
+
+#[test]
+fn test_import_opml_empty() {
+    let dir = TempDir::new().unwrap();
+    let opml_path = dir.path().join("empty.opml");
+    fs::write(&opml_path, r#"<?xml version="1.0"?><opml version="2.0"><head/><body/></opml>"#).unwrap();
+
+    with_state(&dir)
+        .args(["import", opml_path.to_str().unwrap()])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Imported 0 feed(s)"));
 }
