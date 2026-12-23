@@ -1,0 +1,17 @@
+[
+  {
+    "id": "user/00000000-0000-0000-0000-000000000000/category/Tech",
+    "label": "Tech",
+    "feeds": [
+      {"id": "feed/https://shared.example/feed.xml", "title": "Shared Feed", "website": "https://shared.example/"},
+      {"id": "feed/https://rust.example/feed.xml", "title": "Rust Example", "website": "https://rust.example/"}
+    ]
+  },
+  {
+    "id": "user/00000000-0000-0000-0000-000000000000/category/News",
+    "label": "News",
+    "feeds": [
+      {"id": "feed/https://shared.example/feed.xml", "title": "Shared Feed", "website": "https://shared.example/"}
+    ]
+  }
+]

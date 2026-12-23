@@ -1,18 +1,17 @@
 [package]
 name = "paperboy"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "RSS/Atom feed reader CLI built for LLMs"
 license = "MIT"
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
-reqwest = { version = "0.12", features = ["blocking"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
 feed-rs = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 dirs = "6"
-uuid = { version = "1", features = ["v4"] }
 chrono = { version = "0.4", features = ["serde"] }
 url = { version = "2", features = ["serde"] }
 html2md = "0.2"

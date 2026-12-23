@@ -4,90 +4,106 @@ use quick_xml::Reader;
 use std::fs;
 use std::path::Path;
 
-use crate::state::AppState;
+use crate::state::{AppState, FeedSource};
 
 #[derive(Debug, Clone)]
 pub struct OpmlFeed {
     pub title: String,
     pub xml_url: String,
+    pub html_url: Option<String>,
     pub category: String,
 }
 
-/// Parse an OPML file and return a list of feeds with their categories.
+/// Parse an OPML document and return feeds with their categories.
+/// A feed listed under several category outlines appears once per
+/// category here; `import_opml_str` merges those into one feed
+/// record with several topics, preserving title and htmlUrl.
+/// A comma-separated `category` attribute on the feed outline also
+/// counts (first entry wins per outline occurrence).
 pub fn parse_opml(content: &str) -> Result<Vec<OpmlFeed>> {
     let mut reader = Reader::from_str(content);
     let mut feeds = Vec::new();
     let mut category_stack: Vec<String> = Vec::new();
     let mut buf = Vec::new();
 
+    fn attrs(
+        e: &quick_xml::events::BytesStart,
+    ) -> (String, String, String, Option<String>, String) {
+        let (mut title, mut xml_url, mut text, mut html_url, mut category) = (
+            String::new(),
+            String::new(),
+            String::new(),
+            None,
+            String::new(),
+        );
+        for attr in e.attributes().flatten() {
+            // Attribute values arrive XML-escaped (&amp; etc.); a feed
+            // URL with a query string must be unescaped or it 404s.
+            let raw = String::from_utf8_lossy(&attr.value);
+            let value = quick_xml::escape::unescape(&raw)
+                .map(|v| v.into_owned())
+                .unwrap_or_else(|_| raw.into_owned());
+            match attr.key.as_ref() {
+                b"xmlUrl" => xml_url = value,
+                b"title" => title = value,
+                b"text" => text = value,
+                b"htmlUrl" => html_url = Some(value),
+                b"category" => category = value,
+                _ => {}
+            }
+        }
+        (title, xml_url, text, html_url, category)
+    }
+
     loop {
         match reader.read_event_into(&mut buf) {
             Ok(Event::Empty(ref e)) if e.name().as_ref() == b"outline" => {
-                let mut title = String::new();
-                let mut xml_url = String::new();
-                let mut text = String::new();
-
-                for attr in e.attributes().flatten() {
-                    match attr.key.as_ref() {
-                        b"xmlUrl" => {
-                            xml_url = String::from_utf8_lossy(&attr.value).to_string();
-                        }
-                        b"title" => {
-                            title = String::from_utf8_lossy(&attr.value).to_string();
-                        }
-                        b"text" => {
-                            text = String::from_utf8_lossy(&attr.value).to_string();
-                        }
-                        _ => {}
-                    }
-                }
-
+                let (title, xml_url, text, html_url, category_attr) = attrs(e);
                 if !xml_url.is_empty() {
                     let feed_title = if !title.is_empty() { title } else { text };
-                    let category = category_stack.last().cloned().unwrap_or_default();
+                    let category = if !category_attr.is_empty() {
+                        category_attr
+                            .split(',')
+                            .next()
+                            .unwrap_or("")
+                            .trim()
+                            .to_string()
+                    } else {
+                        category_stack.last().cloned().unwrap_or_default()
+                    };
                     feeds.push(OpmlFeed {
                         title: feed_title,
                         xml_url,
+                        html_url,
                         category,
                     });
                 }
             }
             Ok(Event::Start(ref e)) if e.name().as_ref() == b"outline" => {
-                let mut xml_url = String::new();
-                let mut title = String::new();
-                let mut text = String::new();
-
-                for attr in e.attributes().flatten() {
-                    match attr.key.as_ref() {
-                        b"xmlUrl" => {
-                            xml_url = String::from_utf8_lossy(&attr.value).to_string();
-                        }
-                        b"title" => {
-                            title = String::from_utf8_lossy(&attr.value).to_string();
-                        }
-                        b"text" => {
-                            text = String::from_utf8_lossy(&attr.value).to_string();
-                        }
-                        _ => {}
-                    }
-                }
-
+                let (title, xml_url, text, html_url, category_attr) = attrs(e);
                 if !xml_url.is_empty() {
-                    // This is a feed outline that also has children (unusual but valid)
                     let feed_title = if !title.is_empty() {
                         title.clone()
                     } else {
                         text.clone()
                     };
-                    let category = category_stack.last().cloned().unwrap_or_default();
+                    let category = if !category_attr.is_empty() {
+                        category_attr
+                            .split(',')
+                            .next()
+                            .unwrap_or("")
+                            .trim()
+                            .to_string()
+                    } else {
+                        category_stack.last().cloned().unwrap_or_default()
+                    };
                     feeds.push(OpmlFeed {
                         title: feed_title,
                         xml_url,
+                        html_url,
                         category,
                     });
                 }
-
-                // Push category for nested outlines
                 let cat = if !text.is_empty() { text } else { title };
                 category_stack.push(cat);
             }
@@ -100,58 +116,77 @@ pub fn parse_opml(content: &str) -> Result<Vec<OpmlFeed>> {
         }
         buf.clear();
     }
-
     Ok(feeds)
 }
 
-/// Import feeds from an OPML file into state.
-/// Uses the OPML category as the topic name. Feeds without a category
-/// use the fallback topic name.
-/// Returns the number of feeds imported.
-pub fn import_opml(
+/// Import OPML content into state. Categories become topics (slugged);
+/// feeds without a category use the fallback topic. The same feed
+/// under several categories merges into one record with all topics,
+/// title/htmlUrl preserved. Returns the number of distinct feeds.
+pub fn import_opml_str(
     state: &mut AppState,
-    path: &Path,
+    content: &str,
     fallback_topic: &str,
+    source: FeedSource,
 ) -> Result<usize> {
-    let content =
-        fs::read_to_string(path).with_context(|| format!("Failed to read OPML file: {:?}", path))?;
-    let feeds = parse_opml(&content)?;
-
-    let mut count = 0;
+    let feeds = parse_opml(content)?;
+    let mut distinct = std::collections::HashSet::new();
     for feed in &feeds {
         let topic = if feed.category.is_empty() {
             fallback_topic.to_string()
         } else {
             slug(&feed.category)
         };
-        state.add_topic(&topic, &feed.xml_url)?;
-        count += 1;
+        let title = if feed.title.is_empty() {
+            None
+        } else {
+            Some(feed.title.as_str())
+        };
+        state.upsert_feed(
+            &feed.xml_url,
+            &topic,
+            title,
+            feed.html_url.as_deref(),
+            source,
+        );
+        distinct.insert(feed.xml_url.clone());
     }
-
-    Ok(count)
+    state.sync_article_topics();
+    Ok(distinct.len())
 }
 
-/// Export state topics/feeds as OPML XML string.
+pub fn import_opml(state: &mut AppState, path: &Path, fallback_topic: &str) -> Result<usize> {
+    let content = fs::read_to_string(path)
+        .with_context(|| format!("Failed to read OPML file: {:?}", path))?;
+    import_opml_str(state, &content, fallback_topic, FeedSource::Opml)
+}
+
+/// Export feeds as OPML. A multi-topic feed appears under each of its
+/// topics (OPML outlines are single-parent), with title and htmlUrl,
+/// so export -> import round-trips multi-category membership.
 pub fn export_opml(state: &AppState) -> String {
     let mut out = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<opml version=\"2.0\">\n  <head><title>Paperboy Feeds</title></head>\n  <body>\n",
     );
-
-    let mut topics: Vec<_> = state.topics.values().collect();
-    topics.sort_by(|a, b| a.name.cmp(&b.name));
-
-    for topic in topics {
-        out.push_str(&format!("    <outline text=\"{}\">\n", xml_escape(&topic.name)));
-        for feed_url in &topic.feeds {
+    for topic in state.topic_names() {
+        out.push_str(&format!("    <outline text=\"{}\">\n", xml_escape(&topic)));
+        for feed in state.feeds_for_topic(&topic) {
+            let title = feed.title.as_deref().unwrap_or(&feed.url);
+            let html = feed
+                .html_url
+                .as_deref()
+                .map(|h| format!(" htmlUrl=\"{}\"", xml_escape(h)))
+                .unwrap_or_default();
             out.push_str(&format!(
-                "      <outline text=\"{}\" type=\"rss\" xmlUrl=\"{}\"/>\n",
-                xml_escape(feed_url),
-                xml_escape(feed_url),
+                "      <outline text=\"{}\" title=\"{}\" type=\"rss\" xmlUrl=\"{}\"{}/>\n",
+                xml_escape(title),
+                xml_escape(title),
+                xml_escape(&feed.url),
+                html,
             ));
         }
         out.push_str("    </outline>\n");
     }
-
     out.push_str("  </body>\n</opml>\n");
     out
 }
@@ -165,7 +200,7 @@ fn xml_escape(s: &str) -> String {
 }
 
 /// Convert a category name to a lowercase slug for use as a topic name.
-fn slug(s: &str) -> String {
+pub fn slug(s: &str) -> String {
     s.to_lowercase()
         .chars()
         .map(|c| if c.is_alphanumeric() { c } else { '-' })
@@ -202,14 +237,20 @@ mod tests {
     #[test]
     fn test_parse_opml_categories() {
         let feeds = parse_opml(SAMPLE_OPML).unwrap();
-        let rust = feeds.iter().find(|f| f.xml_url.contains("rust-lang")).unwrap();
+        let rust = feeds
+            .iter()
+            .find(|f| f.xml_url.contains("rust-lang"))
+            .unwrap();
         assert_eq!(rust.category, "Tech");
         assert_eq!(rust.title, "Rust Blog");
 
         let bbc = feeds.iter().find(|f| f.xml_url.contains("bbci")).unwrap();
         assert_eq!(bbc.category, "News");
 
-        let uncategorized = feeds.iter().find(|f| f.xml_url.contains("example.com")).unwrap();
+        let uncategorized = feeds
+            .iter()
+            .find(|f| f.xml_url.contains("example.com"))
+            .unwrap();
         assert_eq!(uncategorized.category, "");
     }
 
@@ -221,6 +262,19 @@ mod tests {
         assert!(urls.contains(&"https://this-week-in-rust.org/atom.xml"));
         assert!(urls.contains(&"https://feeds.bbci.co.uk/news/rss.xml"));
         assert!(urls.contains(&"https://example.com/feed.xml"));
+    }
+
+    #[test]
+    fn test_parse_opml_unescapes_attribute_values() {
+        // Feedly OPML escapes & in query-string feed URLs as &amp;;
+        // the stored URL must be the unescaped one or fetch 404s.
+        let opml = r#"<?xml version="1.0"?><opml version="2.0"><body>
+          <outline text="A &amp; B" xmlUrl="https://example.com/rss?a=1&amp;b=2" htmlUrl="https://example.com/?x=1&amp;y=2"/>
+        </body></opml>"#;
+        let feeds = parse_opml(opml).unwrap();
+        assert_eq!(feeds.len(), 1);
+        assert_eq!(feeds[0].xml_url, "https://example.com/rss?a=1&b=2");
+        assert_eq!(feeds[0].title, "A & B");
     }
 
     #[test]
@@ -266,14 +320,11 @@ mod tests {
         let count = import_opml(&mut state, &opml_path, "uncategorized").unwrap();
 
         assert_eq!(count, 4);
-        assert!(state.topics.contains_key("tech"));
-        assert!(state.topics.contains_key("news"));
-        assert!(state.topics.contains_key("uncategorized"));
+        assert!(state.topic_names().contains(&"tech".to_string()));
+        assert!(state.topic_names().contains(&"news".to_string()));
+        assert!(state.topic_names().contains(&"uncategorized".to_string()));
 
-        let tech = &state.topics["tech"];
-        assert_eq!(tech.feeds.len(), 2);
-        assert!(tech.feeds.contains(&"https://blog.rust-lang.org/feed.xml".to_string()));
-        assert!(tech.feeds.contains(&"https://this-week-in-rust.org/atom.xml".to_string()));
+        assert_eq!(state.feeds_for_topic("tech").len(), 2);
     }
 
     #[test]
@@ -287,8 +338,7 @@ mod tests {
         import_opml(&mut state, &opml_path, "uncategorized").unwrap();
 
         // Should not duplicate feeds
-        let tech = &state.topics["tech"];
-        assert_eq!(tech.feeds.len(), 2);
+        assert_eq!(state.feeds_for_topic("tech").len(), 2);
     }
 
     #[test]
@@ -303,9 +353,15 @@ mod tests {
     #[test]
     fn test_export_opml_with_topics() {
         let mut state = AppState::default();
-        state.add_topic("rust", "https://blog.rust-lang.org/feed.xml").unwrap();
-        state.add_topic("rust", "https://this-week-in-rust.org/atom.xml").unwrap();
-        state.add_topic("news", "https://feeds.bbci.co.uk/news/rss.xml").unwrap();
+        state
+            .add_topic("rust", "https://blog.rust-lang.org/feed.xml")
+            .unwrap();
+        state
+            .add_topic("rust", "https://this-week-in-rust.org/atom.xml")
+            .unwrap();
+        state
+            .add_topic("news", "https://feeds.bbci.co.uk/news/rss.xml")
+            .unwrap();
 
         let xml = export_opml(&state);
         assert!(xml.contains("xmlUrl=\"https://blog.rust-lang.org/feed.xml\""));
@@ -318,19 +374,35 @@ mod tests {
     #[test]
     fn test_export_opml_xml_escaping() {
         let mut state = AppState::default();
-        state.add_topic("r&d", "https://example.com/feed?a=1&b=2").unwrap();
+        state
+            .add_topic("r&d", "https://example.com/feed?a=1&b=2")
+            .unwrap();
 
         let xml = export_opml(&state);
-        assert!(xml.contains("r&amp;d"), "Topic name should be escaped: {}", xml);
-        assert!(xml.contains("a=1&amp;b=2"), "URL should be escaped: {}", xml);
+        assert!(
+            xml.contains("r&amp;d"),
+            "Topic name should be escaped: {}",
+            xml
+        );
+        assert!(
+            xml.contains("a=1&amp;b=2"),
+            "URL should be escaped: {}",
+            xml
+        );
     }
 
     #[test]
     fn test_export_import_roundtrip() {
         let mut state = AppState::default();
-        state.add_topic("rust", "https://blog.rust-lang.org/feed.xml").unwrap();
-        state.add_topic("rust", "https://this-week-in-rust.org/atom.xml").unwrap();
-        state.add_topic("news", "https://feeds.bbci.co.uk/news/rss.xml").unwrap();
+        state
+            .add_topic("rust", "https://blog.rust-lang.org/feed.xml")
+            .unwrap();
+        state
+            .add_topic("rust", "https://this-week-in-rust.org/atom.xml")
+            .unwrap();
+        state
+            .add_topic("news", "https://feeds.bbci.co.uk/news/rss.xml")
+            .unwrap();
 
         let xml = export_opml(&state);
         let feeds = parse_opml(&xml).unwrap();
@@ -340,5 +412,50 @@ mod tests {
         assert!(urls.contains(&"https://blog.rust-lang.org/feed.xml"));
         assert!(urls.contains(&"https://this-week-in-rust.org/atom.xml"));
         assert!(urls.contains(&"https://feeds.bbci.co.uk/news/rss.xml"));
+    }
+
+    const MULTI_OPML: &str = r#"<?xml version="1.0"?>
+<opml version="2.0"><body>
+  <outline text="Tech">
+    <outline text="Shared" title="Shared Feed" type="rss" xmlUrl="https://shared.example/feed" htmlUrl="https://shared.example/"/>
+  </outline>
+  <outline text="News">
+    <outline text="Shared" title="Shared Feed" type="rss" xmlUrl="https://shared.example/feed" htmlUrl="https://shared.example/"/>
+    <outline text="Solo" type="rss" xmlUrl="https://solo.example/feed"/>
+  </outline>
+</body></opml>"#;
+
+    #[test]
+    fn test_import_multi_category_preserves_title_and_html_url() {
+        let mut state = AppState::default();
+        let count =
+            import_opml_str(&mut state, MULTI_OPML, "uncategorized", FeedSource::Opml).unwrap();
+        assert_eq!(count, 2, "distinct feeds, shared counted once");
+        let shared = &state.feeds["https://shared.example/feed"];
+        assert_eq!(shared.topics, vec!["news", "tech"]);
+        assert_eq!(shared.title.as_deref(), Some("Shared Feed"));
+        assert_eq!(shared.html_url.as_deref(), Some("https://shared.example/"));
+        assert_eq!(shared.source, FeedSource::Opml);
+    }
+
+    #[test]
+    fn test_export_import_roundtrip_multi_category() {
+        let mut state = AppState::default();
+        import_opml_str(&mut state, MULTI_OPML, "uncategorized", FeedSource::Opml).unwrap();
+        let xml = export_opml(&state);
+        assert!(xml.contains("htmlUrl=\"https://shared.example/\""));
+        assert!(xml.contains("title=\"Shared Feed\""));
+        let mut restored = AppState::default();
+        import_opml_str(&mut restored, &xml, "uncategorized", FeedSource::Opml).unwrap();
+        assert_eq!(
+            restored.feeds["https://shared.example/feed"].topics,
+            vec!["news", "tech"]
+        );
+        assert_eq!(
+            restored.feeds["https://shared.example/feed"]
+                .title
+                .as_deref(),
+            Some("Shared Feed")
+        );
     }
 }

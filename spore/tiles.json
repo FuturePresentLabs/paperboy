@@ -1,0 +1,28 @@
+{
+  "schema": "paperboy.tiles@1",
+  "spore": "dev.fpl.paperboy",
+  "tiles": [
+    {
+      "id": "latest-unread",
+      "model": "list",
+      "filter": {"unread": true, "source": "paperboy"},
+      "tier": 3,
+      "sizes": {
+        "small": {"min_width": 180, "shows": ["unread-count", "staleness"]},
+        "medium": {"min_width": 340, "shows": ["title", "topic", "age", "unread-count"]},
+        "large": {"min_width": 640, "shows": ["title", "summary", "author", "topic", "age", "open-article", "mark-read"]}
+      }
+    },
+    {
+      "id": "topics",
+      "model": "stat",
+      "filter": {"source": "paperboy"},
+      "tier": 3,
+      "sizes": {
+        "small": {"min_width": 180, "shows": ["topic", "unread-count"]},
+        "medium": {"min_width": 340, "shows": ["topic", "feeds", "unread-count", "failing-feeds"]},
+        "large": {"min_width": 640, "shows": ["topic", "feeds", "unread-count", "failing-feeds", "last-refresh", "health"]}
+      }
+    }
+  ]
+}

@@ -1,0 +1,273 @@
+# paperboy RSS feeder spore (Avery 2026-12-22 21:26 PT).
+# Honest shape: unsigned-dev only. Q6 gate: no sign/publish CLI,
+# command packages unsignable, no publisher pin, no selection
+# consumer in enrollment. Never auto-populates beyond an explicitly
+# selected shadow scope until Q6 lands.
+# Manifest conforms to loam deny-unknown-fields: tiles, replication
+# policy, and the selection record cannot live in spore.toml today,
+# so they ship as declared assets (tiles.json, replication.json,
+# selection.json).
+# The node adapter (tools/paperboy-node.js) owns the source: it runs
+# the paperboy binary (host-placed, bob-built for fleet arch; not
+# shipped in this package) with state under a per-person data dir.
+# The widget never talks to Feedly or to feed servers. Personal
+# reading data is tier 3: absent incl. counts in share/guest/TV.
+# Feedly token via Geode lease geode://fungos/<person>/feedly,
+# injected as FEEDLY_ACCESS_TOKEN at exec; never in guest/state/logs.
+# Browser sources go through Surf (FuturePresentLabs/surf), never an
+# embedded browser or reqwest scraping: the host requests a Surf
+# session (surf_open/observe/read/act, revision-bound, credential
+# fill via host broker only), peek media.video_stream.v1 to Canvas
+# (viewing != control), and paperboy imports the resulting
+# OPML/observation capture with provenance (paperboy.source.surf_import).
+schema = 1
+
+[spore]
+id = "dev.fpl.paperboy"
+name = "paperboy"
+title = "Paperboy"
+version = "0.2.0"
+license = "MIT"
+summary = "RSS/Atom feeder: Feedly + OPML subscriptions, conditional-GET refresh, tier-3 reading projection and new-article events"
+homepage = "https://github.com/FuturePresentLabs/paperboy"
+description = "Per-person instance, tier 3, absent incl. counts in share/guest/TV. Read replicas stateless, serve last projection with explicit staleness. Writer single-active leader lease + fencing: refresh/mark-read/Feedly-sync are leader-only, Feedly token bound to a Geode lease (geode://fungos/<person>/feedly), token never in guest. CLI core is canonical; this spore is its face."
+
+[docs]
+usage = ["paperboy-node.js health", "paperboy-node.js status", "paperboy-node.js latest --audience private"]
+man = "docs/man.md"
+
+[catalog]
+categories = ["productivity", "media"]
+keywords = ["rss", "atom", "feedly", "opml", "reading", "ha", "replicas"]
+
+[engine]
+soil = ">=0.1"
+target = "wasm32-wasip2"
+
+[ui]
+entry = "ui/status.lua"
+jit = true
+hot_reload = false
+
+[launch]
+default = "paperboy"
+surfaces = ["canvas"]
+
+[[surfaces]]
+name = "paperboy"
+kind = "canvas"
+entry = "ui/status.lua"
+
+[placement]
+devices = ["server", "laptop", "desktop"]
+requires = ["owner-trust", "personal-desktop"]
+
+[assets]
+tiles = { path = "tiles.json", media_type = "application/json" }
+replication = { path = "replication.json", media_type = "application/json" }
+selection = { path = "selection.json", media_type = "application/json" }
+adapter = { path = "tools/paperboy-node.js", media_type = "text/javascript" }
+docs = { path = "docs/man.md", media_type = "text/markdown" }
+fixture-projection = { path = "fixtures/projection.json", media_type = "application/json" }
+
+[[actions]]
+id = "paperboy.status"
+title = "paperboy.status"
+input = "paperboy.query@1"
+requires = ["soil:records"]
+expose = ["mcp"]
+idempotent = true
+
+[[operations]]
+name = "paperboy.status"
+summary = "Read-only paperboy status projection (tier 3, owner only)"
+input = "paperboy.query@1"
+output = "paperboy.status@1"
+effect = "read"
+risk = "medium"
+requires = ["soil:records"]
+resource = "records:personal-reading"
+expose = ["mcp"]
+idempotent = true
+action = "paperboy.status"
+
+[[actions]]
+id = "paperboy.latest"
+title = "paperboy.latest"
+input = "paperboy.query@1"
+requires = ["soil:records"]
+expose = ["mcp"]
+idempotent = true
+
+[[operations]]
+name = "paperboy.latest"
+summary = "Latest articles, unread/topic/limit filters (tier 3, owner only)"
+input = "paperboy.query@1"
+output = "paperboy.latest@1"
+effect = "read"
+risk = "medium"
+requires = ["soil:records"]
+resource = "records:personal-reading"
+expose = ["mcp"]
+idempotent = true
+action = "paperboy.latest"
+
+[[actions]]
+id = "paperboy.topics"
+title = "paperboy.topics"
+input = "paperboy.query@1"
+requires = ["soil:records"]
+expose = ["mcp"]
+idempotent = true
+
+[[operations]]
+name = "paperboy.topics"
+summary = "Topics with feeds and unread counts (tier 3, owner only)"
+input = "paperboy.query@1"
+output = "paperboy.topics@1"
+effect = "read"
+risk = "medium"
+requires = ["soil:records"]
+resource = "records:personal-reading"
+expose = ["mcp"]
+idempotent = true
+action = "paperboy.topics"
+
+[[actions]]
+id = "paperboy.search"
+title = "paperboy.search"
+input = "paperboy.query@1"
+requires = ["soil:records"]
+expose = ["mcp"]
+idempotent = true
+
+[[operations]]
+name = "paperboy.search"
+summary = "Search title/summary/author (tier 3, owner only)"
+input = "paperboy.query@1"
+output = "paperboy.latest@1"
+effect = "read"
+risk = "medium"
+requires = ["soil:records"]
+resource = "records:personal-reading"
+expose = ["mcp"]
+idempotent = true
+action = "paperboy.search"
+
+[[actions]]
+id = "paperboy.health"
+title = "paperboy.health"
+input = "paperboy.query@1"
+requires = ["soil:records"]
+expose = ["mcp"]
+idempotent = true
+
+[[operations]]
+name = "paperboy.health"
+summary = "Per-feed health and projection staleness; counts only for owner audience"
+input = "paperboy.query@1"
+output = "paperboy.health@1"
+effect = "read"
+risk = "low"
+requires = ["soil:records"]
+resource = "records:personal-reading"
+expose = ["mcp"]
+idempotent = true
+action = "paperboy.health"
+
+[[actions]]
+id = "paperboy.refresh"
+title = "paperboy.refresh"
+input = "paperboy.command@1"
+requires = ["soil:http", "soil:records"]
+expose = ["mcp"]
+idempotent = true
+
+[[operations]]
+name = "paperboy.refresh"
+summary = "Leader-only conditional-GET refresh; emits deduped paperboy.article.new events"
+input = "paperboy.command@1"
+output = "paperboy.refresh@1"
+effect = "write"
+risk = "medium"
+requires = ["soil:http", "soil:records"]
+resource = "records:personal-reading"
+expose = ["mcp"]
+idempotent = true
+action = "paperboy.refresh"
+
+[[actions]]
+id = "paperboy.mark_read"
+title = "paperboy.mark_read"
+input = "paperboy.command@1"
+requires = ["soil:records"]
+expose = ["mcp"]
+idempotent = true
+
+[[operations]]
+name = "paperboy.mark_read"
+summary = "Leader-only mark articles read (shared across topics)"
+input = "paperboy.command@1"
+output = "paperboy.status@1"
+effect = "write"
+risk = "low"
+requires = ["soil:records"]
+resource = "records:personal-reading"
+expose = ["mcp"]
+idempotent = true
+action = "paperboy.mark_read"
+
+[[actions]]
+id = "paperboy.feedly_sync"
+title = "paperboy.feedly_sync"
+input = "paperboy.command@1"
+requires = ["soil:http", "soil:records", "geode:lease"]
+expose = ["mcp"]
+idempotent = true
+
+[[operations]]
+name = "paperboy.feedly_sync"
+summary = "Leader-only Feedly subscriptions+collections sync via Geode-leased token"
+input = "paperboy.command@1"
+output = "paperboy.feedly-sync@1"
+effect = "write"
+risk = "medium"
+requires = ["soil:http", "soil:records", "geode:lease"]
+resource = "records:personal-reading"
+expose = ["mcp"]
+idempotent = true
+action = "paperboy.feedly_sync"
+
+[[actions]]
+id = "paperboy.source.surf_import"
+title = "paperboy.source.surf_import"
+input = "paperboy.command@1"
+requires = ["soil:records", "surf:session"]
+expose = ["mcp"]
+idempotent = true
+
+[[operations]]
+name = "paperboy.source.surf_import"
+summary = "Leader-only import of a Surf-produced OPML/observation capture (Feedly sign-in/export, auth-walled or no-RSS sources) with provenance; credential material in a capture is refused"
+input = "paperboy.command@1"
+output = "paperboy.surf-import@1"
+effect = "write"
+risk = "medium"
+requires = ["soil:records", "surf:session"]
+resource = "records:personal-reading"
+expose = ["mcp"]
+idempotent = true
+action = "paperboy.source.surf_import"
+
+[grants]
+"soil:http" = "host-mediated feed fetch (conditional GET) and Feedly API via the node adapter; widget never talks to sources"
+"soil:records" = "read own personal reading projection; writer-leader publishes projection/events under fencing token"
+"geode:lease" = "Feedly access token lease geode://fungos/<person>/feedly, injected as FEEDLY_ACCESS_TOKEN at exec; never in guest, state, or logs"
+"surf:session" = "request a Surf browser session for auth-walled/no-RSS sources: surf_open/observe/read/act revision-bound, surf_fill_credential exact-origin via host broker only (no secret in/out), peek media.video_stream.v1 to Canvas; viewing grants no control; paperboy consumes only the resulting OPML/observation capture with provenance"
+
+[denied]
+"canvas:publish" = ["no screen publish/select/relaunch; surfaces only on Avery explicit word"]
+"soil:spore.install" = ["placement/selection is host+reconciler authority; unsigned-dev only until Q6"]
+"widget:command" = ["no widget/caller-supplied commands; typed operations only"]
+"browser:embed" = ["no embedded browser and no reqwest scraping of auth-walled sources; browser work is a Surf session"]
+"credential:raw" = ["no raw credentials/tokens/cookies in guest, state, captures, or logs; host broker + Geode lease only"]

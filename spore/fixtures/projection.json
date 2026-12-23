@@ -1,0 +1,16 @@
+{
+  "schema": "paperboy.projection@1",
+  "tier": 3,
+  "source": "fixture",
+  "generated_at": "2026-12-22T00:00:00Z",
+  "note": "FICTIONAL fixture for package proof only; no real subscriptions or reading data",
+  "status": {"version": 2, "topics": 2, "total_feeds": 2, "failing_feeds": 0, "total_articles": 2, "unread_articles": 1, "saved_articles": 0, "last_refresh": "2026-12-22T00:00:00Z"},
+  "latest": [
+    {"id": "0123456789abcdef", "topic": "tech", "topics": ["news", "tech"], "feed_url": "https://shared.example/feed", "title": "Fixture article", "url": "https://shared.example/fixture", "author": "Fixture Author", "summary": "Fictional summary", "published": "2026-12-21T00:00:00Z", "seen": false, "saved": false}
+  ],
+  "topics": [
+    {"name": "news", "feeds": [], "articles": 1, "unread": 1},
+    {"name": "tech", "feeds": [], "articles": 1, "unread": 1}
+  ],
+  "health": {"total_feeds": 2, "failing_feeds": 0, "feeds": []}
+}

@@ -1,0 +1,47 @@
+{
+  "schema": "paperboy.spore.selection@1",
+  "record_kind": "spore.selection",
+  "spore": "dev.fpl.paperboy",
+  "version": "0.2.0",
+  "digest": null,
+  "digest_note": "filled from loam plugin pack output at shadow-install time; see repo REPORT",
+  "desktop": "personal",
+  "trust_scope": "owner",
+  "owner_principal": "<owner>",
+  "trust": "unsigned-dev",
+  "auto_populate": false,
+  "auto_populate_blocker": "Q6: no sign/publish CLI, command packages unsignable, no publisher pin, no selection consumer in enrollment; unsigned-dev installs only inside shadow_scope, never fleet-wide",
+  "shadow_scope": {
+    "unsigned_dev_nodes": ["agora-one", "pris", "batty", "studio"],
+    "note": "explicitly selected shadow nodes only, and only on Avery's word naming the host; a new node outside this list gets a typed blocker, not an install"
+  },
+  "desired_replicas": 3,
+  "replica_roles": "one replica is the writer leader; all replicas serve reads, leader included",
+  "eligible": {
+    "roles": ["fleet-host", "desktop"],
+    "trust_scope": "owner",
+    "desktops": ["personal"]
+  },
+  "anti_affinity": "one replica per node",
+  "health_operation": "paperboy.health",
+  "health_schema": "paperboy.health@1",
+  "health_qualification": "installed replica counts only after health ok at desired digest; stale projection is degraded-labelled, not fresh",
+  "writer": {
+    "count": 1,
+    "required_role": "paperboy-state",
+    "binding": "per-person state dir + Feedly token, Geode lease geode://fungos/<person>/feedly",
+    "lease_ttl_seconds": 300,
+    "fencing": "monotonic token; fenced-out writes/events rejected",
+    "idempotency": "idempotency_key on every event; duplicate dropped"
+  },
+  "generation_retention": 2,
+  "drift_repair": "doctor digest_mismatch -> repair/rollback known-good; single-generation no_known_good typed blocker",
+  "placement": "desired state, automatic; blocked placement waits and reconciles on unblock, no manual step, no churn",
+  "enrollment": "new node reconciles selections; enrollment incomplete until replicas health-qualified + leader present, or typed blocker recorded",
+  "tier": 3,
+  "provenance": {
+    "producer": "paperboy-rss lane",
+    "date": "2026-12-22",
+    "fixtures_only": true
+  }
+}
