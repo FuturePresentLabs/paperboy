@@ -14,6 +14,7 @@ fn with_state(dir: &TempDir) -> Command {
 // ---- Real RSS feed tests ----
 
 #[test]
+#[ignore = "network: hits live feeds; fixture coverage lives in src/feed.rs tests"]
 fn test_latest_from_real_rss_feed() {
     let dir = TempDir::new().unwrap();
 
@@ -46,10 +47,7 @@ fn test_latest_from_real_rss_feed() {
 
     // Output lines should have pipe-delimited format
     let lines: Vec<&str> = stdout.lines().collect();
-    assert!(
-        !lines.is_empty(),
-        "Expected at least one article in output"
-    );
+    assert!(!lines.is_empty(), "Expected at least one article in output");
 
     for line in &lines {
         let parts: Vec<&str> = line.split(" | ").collect();
@@ -58,14 +56,15 @@ fn test_latest_from_real_rss_feed() {
             "Expected at least 4 pipe-separated fields, got: '{}'",
             line
         );
-        // First field is the short ID (8 chars)
-        assert_eq!(parts[0].len(), 8, "ID should be 8 chars: '{}'", parts[0]);
+        // First field is the stable ID (16 hex chars)
+        assert_eq!(parts[0].len(), 16, "ID should be 16 chars: '{}'", parts[0]);
         // Second field is the topic
         assert_eq!(parts[1], "rust", "Topic should be 'rust': '{}'", parts[1]);
     }
 }
 
 #[test]
+#[ignore = "network: hits live feeds; fixture coverage lives in src/feed.rs tests"]
 fn test_latest_all_multiple_feeds() {
     let dir = TempDir::new().unwrap();
 
@@ -102,11 +101,20 @@ fn test_latest_all_multiple_feeds() {
     // Should have articles from both topics
     let has_rust = lines.iter().any(|l| l.contains("| rust |"));
     let has_inside = lines.iter().any(|l| l.contains("| rustinside |"));
-    assert!(has_rust, "Expected articles from 'rust' topic. Output:\n{}", stdout);
-    assert!(has_inside, "Expected articles from 'rustinside' topic. Output:\n{}", stdout);
+    assert!(
+        has_rust,
+        "Expected articles from 'rust' topic. Output:\n{}",
+        stdout
+    );
+    assert!(
+        has_inside,
+        "Expected articles from 'rustinside' topic. Output:\n{}",
+        stdout
+    );
 }
 
 #[test]
+#[ignore = "network: hits live feeds; fixture coverage lives in src/feed.rs tests"]
 fn test_latest_idempotent_no_duplicates() {
     let dir = TempDir::new().unwrap();
 
@@ -134,10 +142,14 @@ fn test_latest_idempotent_no_duplicates() {
         .expect("failed to run paperboy latest");
     let count2 = String::from_utf8_lossy(&output2.stdout).lines().count();
 
-    assert_eq!(count1, count2, "Second fetch should not add duplicate articles");
+    assert_eq!(
+        count1, count2,
+        "Second fetch should not add duplicate articles"
+    );
 }
 
 #[test]
+#[ignore = "network: hits live feeds; fixture coverage lives in src/feed.rs tests"]
 fn test_fetch_renders_markdown_from_real_article() {
     let dir = TempDir::new().unwrap();
 
@@ -158,7 +170,10 @@ fn test_fetch_renders_markdown_from_real_article() {
         .expect("failed to run paperboy latest");
 
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let first_line = stdout.lines().next().expect("Expected at least one article");
+    let first_line = stdout
+        .lines()
+        .next()
+        .expect("Expected at least one article");
     let article_id = first_line.split(" | ").next().unwrap().trim();
 
     // Fetch the article in markdown format and verify output
@@ -212,7 +227,8 @@ fn test_fetch_renders_markdown_from_real_article() {
             .arg("--format")
             .arg("json")
             .args(["fetch", article_id]);
-        cmd.output().expect("failed to run paperboy fetch --format json")
+        cmd.output()
+            .expect("failed to run paperboy fetch --format json")
     };
     let json_stdout = String::from_utf8_lossy(&json_output.stdout);
     assert!(
@@ -223,6 +239,7 @@ fn test_fetch_renders_markdown_from_real_article() {
 }
 
 #[test]
+#[ignore = "network: hits live feeds; fixture coverage lives in src/feed.rs tests"]
 fn test_fetch_marks_article_as_read() {
     let dir = TempDir::new().unwrap();
 
@@ -242,7 +259,14 @@ fn test_fetch_marks_article_as_read() {
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let article_id = stdout.lines().next().unwrap().split(" | ").next().unwrap().trim();
+    let article_id = stdout
+        .lines()
+        .next()
+        .unwrap()
+        .split(" | ")
+        .next()
+        .unwrap()
+        .trim();
 
     // Verify it's not marked as read yet
     assert!(
@@ -257,10 +281,7 @@ fn test_fetch_marks_article_as_read() {
         .success();
 
     // Now list again — the fetched article should show [read]
-    let output2 = with_state(&dir)
-        .args(["latest", "rust"])
-        .output()
-        .unwrap();
+    let output2 = with_state(&dir).args(["latest", "rust"]).output().unwrap();
     let stdout2 = String::from_utf8_lossy(&output2.stdout);
     let fetched_line = stdout2
         .lines()
@@ -274,6 +295,7 @@ fn test_fetch_marks_article_as_read() {
 }
 
 #[test]
+#[ignore = "network: hits live feeds; fixture coverage lives in src/feed.rs tests"]
 fn test_search_finds_real_articles() {
     let dir = TempDir::new().unwrap();
 
@@ -288,10 +310,7 @@ fn test_search_finds_real_articles() {
         .success();
 
     // Fetch articles first
-    with_state(&dir)
-        .args(["latest", "rust"])
-        .assert()
-        .success();
+    with_state(&dir).args(["latest", "rust"]).assert().success();
 
     // Search for "Rust" — the Rust blog almost certainly has "Rust" in titles
     let output = with_state(&dir)
@@ -311,6 +330,7 @@ fn test_search_finds_real_articles() {
 }
 
 #[test]
+#[ignore = "network: hits live feeds; fixture coverage lives in src/feed.rs tests"]
 fn test_unseen_filter_works_with_real_feed() {
     let dir = TempDir::new().unwrap();
 
@@ -325,20 +345,21 @@ fn test_unseen_filter_works_with_real_feed() {
         .success();
 
     // Get articles
-    let output = with_state(&dir)
-        .args(["latest", "rust"])
-        .output()
-        .unwrap();
+    let output = with_state(&dir).args(["latest", "rust"]).output().unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
     let total = stdout.lines().count();
     assert!(total > 0, "Need articles to test unseen filter");
 
     // Mark one as read
-    let first_id = stdout.lines().next().unwrap().split(" | ").next().unwrap().trim();
-    with_state(&dir)
-        .args(["read", first_id])
-        .assert()
-        .success();
+    let first_id = stdout
+        .lines()
+        .next()
+        .unwrap()
+        .split(" | ")
+        .next()
+        .unwrap()
+        .trim();
+    with_state(&dir).args(["read", first_id]).assert().success();
 
     // Unseen filter should show one fewer
     let output2 = with_state(&dir)
@@ -360,7 +381,11 @@ fn test_html2md_basic_conversion() {
     let html = "<h1>Hello World</h1><p>This is a <strong>bold</strong> paragraph.</p>";
     let md = html2md::parse_html(html);
     assert!(md.contains("Hello World"), "Should convert h1: {}", md);
-    assert!(md.contains("**bold**"), "Should convert strong to bold: {}", md);
+    assert!(
+        md.contains("**bold**"),
+        "Should convert strong to bold: {}",
+        md
+    );
 }
 
 #[test]

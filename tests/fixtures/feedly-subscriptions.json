@@ -1,0 +1,32 @@
+[
+  {
+    "id": "feed/https://shared.example/feed.xml",
+    "title": "Shared Feed",
+    "website": "https://shared.example/",
+    "categories": [
+      {"id": "user/00000000-0000-0000-0000-000000000000/category/Tech", "label": "Tech"}
+    ],
+    "velocity": 12.5,
+    "subscribers": 100
+  },
+  {
+    "id": "feed/https://rust.example/feed.xml",
+    "title": "Rust Example",
+    "website": "https://rust.example/",
+    "categories": [
+      {"id": "user/00000000-0000-0000-0000-000000000000/category/Tech", "label": "Tech"},
+      {"id": "user/00000000-0000-0000-0000-000000000000/category/global.all", "label": "All"}
+    ]
+  },
+  {
+    "id": "feed/https://solo.example/rss",
+    "title": "Solo Feed",
+    "website": "https://solo.example/",
+    "categories": []
+  },
+  {
+    "id": "user/00000000-0000-0000-0000-000000000000/tag/board.example",
+    "title": "Not a feed",
+    "categories": []
+  }
+]

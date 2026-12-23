@@ -1,0 +1,10 @@
+{
+  "schema": "paperboy.surf-import@1",
+  "source": "feedly",
+  "origin": "https://feedly.com",
+  "session_id": "fixture-session-1",
+  "revision": 7,
+  "captured_at": "2026-12-22T00:00:00Z",
+  "note": "FICTIONAL fixture: shape of a Surf-produced Feedly OPML capture",
+  "opml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><opml version=\"2.0\"><head><title>Feedly</title></head><body><outline text=\"Tech\"><outline text=\"Shared Feed\" title=\"Shared Feed\" type=\"rss\" xmlUrl=\"https://shared.example/feed.xml\" htmlUrl=\"https://shared.example/\"/></outline><outline text=\"News\"><outline text=\"Shared Feed\" title=\"Shared Feed\" type=\"rss\" xmlUrl=\"https://shared.example/feed.xml\" htmlUrl=\"https://shared.example/\"/><outline text=\"Solo\" type=\"rss\" xmlUrl=\"https://solo.example/rss\"/></outline></body></opml>"
+}

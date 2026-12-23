@@ -47,7 +47,12 @@ fn test_topic_add_and_list() {
     let dir = TempDir::new().unwrap();
 
     with_state(&dir)
-        .args(["topic", "add", "rust", "https://blog.rust-lang.org/feed.xml"])
+        .args([
+            "topic",
+            "add",
+            "rust",
+            "https://blog.rust-lang.org/feed.xml",
+        ])
         .assert()
         .success()
         .stdout(predicate::str::contains("Added feed"));
@@ -130,12 +135,7 @@ fn test_topic_remove_feed() {
         .success();
 
     with_state(&dir)
-        .args([
-            "topic",
-            "remove-feed",
-            "rust",
-            "https://feed1.example.com",
-        ])
+        .args(["topic", "remove-feed", "rust", "https://feed1.example.com"])
         .assert()
         .success()
         .stdout(predicate::str::contains("Removed feed"));
@@ -273,7 +273,12 @@ fn test_import_opml_custom_default_topic() {
     fs::write(&opml_path, SAMPLE_OPML).unwrap();
 
     with_state(&dir)
-        .args(["import", opml_path.to_str().unwrap(), "--default-topic", "misc"])
+        .args([
+            "import",
+            opml_path.to_str().unwrap(),
+            "--default-topic",
+            "misc",
+        ])
         .assert()
         .success()
         .stdout(predicate::str::contains("Imported 4 feed(s)"));
@@ -305,10 +310,7 @@ fn test_import_opml_idempotent() {
         .success();
 
     // Tech should still have exactly 2 feeds, not 4
-    let output = with_state(&dir)
-        .args(["topic", "list"])
-        .output()
-        .unwrap();
+    let output = with_state(&dir).args(["topic", "list"]).output().unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
 
     // Count occurrences of feed URLs — each should appear once
@@ -333,7 +335,11 @@ fn test_import_opml_file_not_found() {
 fn test_import_opml_empty() {
     let dir = TempDir::new().unwrap();
     let opml_path = dir.path().join("empty.opml");
-    fs::write(&opml_path, r#"<?xml version="1.0"?><opml version="2.0"><head/><body/></opml>"#).unwrap();
+    fs::write(
+        &opml_path,
+        r#"<?xml version="1.0"?><opml version="2.0"><head/><body/></opml>"#,
+    )
+    .unwrap();
 
     with_state(&dir)
         .args(["import", opml_path.to_str().unwrap()])
@@ -348,10 +354,7 @@ fn test_import_opml_empty() {
 fn test_export_empty() {
     let dir = TempDir::new().unwrap();
 
-    let output = with_state(&dir)
-        .args(["export"])
-        .output()
-        .unwrap();
+    let output = with_state(&dir).args(["export"]).output().unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("<opml"));
     assert!(stdout.contains("</opml>"));
@@ -362,25 +365,38 @@ fn test_export_with_topics() {
     let dir = TempDir::new().unwrap();
 
     with_state(&dir)
-        .args(["topic", "add", "rust", "https://blog.rust-lang.org/feed.xml"])
+        .args([
+            "topic",
+            "add",
+            "rust",
+            "https://blog.rust-lang.org/feed.xml",
+        ])
         .assert()
         .success();
 
     with_state(&dir)
-        .args(["topic", "add", "rust", "https://this-week-in-rust.org/atom.xml"])
+        .args([
+            "topic",
+            "add",
+            "rust",
+            "https://this-week-in-rust.org/atom.xml",
+        ])
         .assert()
         .success();
 
-    let output = with_state(&dir)
-        .args(["export"])
-        .output()
-        .unwrap();
+    let output = with_state(&dir).args(["export"]).output().unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
 
     assert!(stdout.contains("<opml"), "Should be valid OPML");
     assert!(stdout.contains("rust"), "Should contain topic name");
-    assert!(stdout.contains("blog.rust-lang.org"), "Should contain feed URL");
-    assert!(stdout.contains("this-week-in-rust.org"), "Should contain second feed URL");
+    assert!(
+        stdout.contains("blog.rust-lang.org"),
+        "Should contain feed URL"
+    );
+    assert!(
+        stdout.contains("this-week-in-rust.org"),
+        "Should contain second feed URL"
+    );
 }
 
 #[test]
@@ -396,10 +412,7 @@ fn test_import_export_roundtrip() {
         .success();
 
     // Export
-    let output = with_state(&dir)
-        .args(["export"])
-        .output()
-        .unwrap();
+    let output = with_state(&dir).args(["export"]).output().unwrap();
     let exported = String::from_utf8_lossy(&output.stdout);
 
     // Exported OPML should contain all the feed URLs from the original
@@ -427,12 +440,22 @@ fn test_summary_with_topics() {
     let dir = TempDir::new().unwrap();
 
     with_state(&dir)
-        .args(["topic", "add", "rust", "https://blog.rust-lang.org/feed.xml"])
+        .args([
+            "topic",
+            "add",
+            "rust",
+            "https://blog.rust-lang.org/feed.xml",
+        ])
         .assert()
         .success();
 
     with_state(&dir)
-        .args(["topic", "add", "news", "https://feeds.bbci.co.uk/news/rss.xml"])
+        .args([
+            "topic",
+            "add",
+            "news",
+            "https://feeds.bbci.co.uk/news/rss.xml",
+        ])
         .assert()
         .success();
 
@@ -442,10 +465,26 @@ fn test_summary_with_topics() {
         .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
 
-    assert!(stdout.contains("Topics: 2"), "Should show 2 topics: {}", stdout);
-    assert!(stdout.contains("Feeds: 2"), "Should show 2 feeds: {}", stdout);
-    assert!(stdout.contains("rust"), "Should list rust topic: {}", stdout);
-    assert!(stdout.contains("news"), "Should list news topic: {}", stdout);
+    assert!(
+        stdout.contains("Topics: 2"),
+        "Should show 2 topics: {}",
+        stdout
+    );
+    assert!(
+        stdout.contains("Feeds: 2"),
+        "Should show 2 feeds: {}",
+        stdout
+    );
+    assert!(
+        stdout.contains("rust"),
+        "Should list rust topic: {}",
+        stdout
+    );
+    assert!(
+        stdout.contains("news"),
+        "Should list news topic: {}",
+        stdout
+    );
 }
 
 #[test]
@@ -453,7 +492,12 @@ fn test_summary_json_format() {
     let dir = TempDir::new().unwrap();
 
     with_state(&dir)
-        .args(["topic", "add", "rust", "https://blog.rust-lang.org/feed.xml"])
+        .args([
+            "topic",
+            "add",
+            "rust",
+            "https://blog.rust-lang.org/feed.xml",
+        ])
         .assert()
         .success();
 
@@ -471,7 +515,12 @@ fn test_summary_md_format() {
     let dir = TempDir::new().unwrap();
 
     with_state(&dir)
-        .args(["topic", "add", "rust", "https://blog.rust-lang.org/feed.xml"])
+        .args([
+            "topic",
+            "add",
+            "rust",
+            "https://blog.rust-lang.org/feed.xml",
+        ])
         .assert()
         .success();
 
@@ -491,15 +540,20 @@ fn test_latest_json_format() {
 
     // Just test with no articles — should output valid JSON
     let output = with_state(&dir)
-        .args(["topic", "add", "test", "https://blog.rust-lang.org/feed.xml"])
+        .args([
+            "topic",
+            "add",
+            "test",
+            "https://blog.rust-lang.org/feed.xml",
+        ])
         .output()
         .unwrap();
     assert!(output.status.success());
 
-    // Search returns JSON for no results
+    // Search returns an empty JSON array for no results (machine contract)
     with_state(&dir)
         .args(["--format", "json", "search", "nonexistent"])
         .assert()
         .success()
-        .stdout(predicate::str::contains("No articles matching"));
+        .stdout(predicate::str::contains("[]"));
 }
