@@ -37,7 +37,12 @@ pub fn parse_opml(content: &str) -> Result<Vec<OpmlFeed>> {
             String::new(),
         );
         for attr in e.attributes().flatten() {
-            let value = String::from_utf8_lossy(&attr.value).to_string();
+            // Attribute values arrive XML-escaped (&amp; etc.); a feed
+            // URL with a query string must be unescaped or it 404s.
+            let raw = String::from_utf8_lossy(&attr.value);
+            let value = quick_xml::escape::unescape(&raw)
+                .map(|v| v.into_owned())
+                .unwrap_or_else(|_| raw.into_owned());
             match attr.key.as_ref() {
                 b"xmlUrl" => xml_url = value,
                 b"title" => title = value,
@@ -257,6 +262,19 @@ mod tests {
         assert!(urls.contains(&"https://this-week-in-rust.org/atom.xml"));
         assert!(urls.contains(&"https://feeds.bbci.co.uk/news/rss.xml"));
         assert!(urls.contains(&"https://example.com/feed.xml"));
+    }
+
+    #[test]
+    fn test_parse_opml_unescapes_attribute_values() {
+        // Feedly OPML escapes & in query-string feed URLs as &amp;;
+        // the stored URL must be the unescaped one or fetch 404s.
+        let opml = r#"<?xml version="1.0"?><opml version="2.0"><body>
+          <outline text="A &amp; B" xmlUrl="https://example.com/rss?a=1&amp;b=2" htmlUrl="https://example.com/?x=1&amp;y=2"/>
+        </body></opml>"#;
+        let feeds = parse_opml(opml).unwrap();
+        assert_eq!(feeds.len(), 1);
+        assert_eq!(feeds[0].xml_url, "https://example.com/rss?a=1&b=2");
+        assert_eq!(feeds[0].title, "A & B");
     }
 
     #[test]
