@@ -38,6 +38,7 @@
 "use strict";
 const { execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
+const placement = require("./paperboy-placement.js");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -315,15 +316,63 @@ function opFeedlySync(dryRun) {
   return { schema: "paperboy.feedly-sync@1", fencing_token: lease.fencing_token, ...report };
 }
 
+// Placement is Mycelium-owned: desired state (Soil/Records,
+// REPL-edited) arrives over the Loam IPC seam as desired.json;
+// this loop only executes its assignment and reports observed.
+// Editing desired state needs no systemd or file edit here: the
+// loop re-reads it every poll and reconciles interval/role.
+function assignmentFor(desired) {
+  if (desired.assignment && typeof desired.assignment === "object")
+    return desired.assignment[HOLDER] || "standby";
+  return process.env.PAPERBOY_ROLE || "leader";
+}
+
+function observe(desired, source, extra = {}) {
+  const projection = withStaleness(buildProjection());
+  const observed = {
+    schema: "paperboy.placement.observed@1",
+    node: HOLDER,
+    role: assignmentFor(desired),
+    desired_revision: desired.revision,
+    desired_source: source,
+    refresh_interval_seconds: desired.refresh_interval_seconds,
+    desired_replicas: desired.desired_replicas,
+    projection_generated_at: projection.generated_at,
+    staleness_seconds: projection.staleness_seconds,
+    freshness: placement.freshness(projection.staleness_seconds, desired.refresh_interval_seconds),
+    next_check_seconds: Math.min(15, desired.refresh_interval_seconds),
+    provenance: "paperboy-node adapter; desired authority soil/records personal:paperboy",
+    observed_at: new Date().toISOString(),
+    ...extra,
+  };
+  placement.writeObserved(DATA_DIR, observed);
+  return observed;
+}
+
 async function loop() {
+  let lastRefresh = 0;
+  let lastRevision = null;
   for (;;) {
     try {
-      const result = opRefresh();
-      console.log(JSON.stringify({ at: new Date().toISOString(), ...result }));
+      const { desired, source } = placement.readDesired(DATA_DIR);
+      const role = assignmentFor(desired);
+      const due = Date.now() - lastRefresh >= desired.refresh_interval_seconds * 1000;
+      let extra = {};
+      if (role === "leader" && (due || lastRevision === null)) {
+        const result = opRefresh();
+        lastRefresh = Date.now();
+        extra = { last_refresh: { at: new Date().toISOString(), new_count: result.new_count, fencing_token: result.fencing_token } };
+        console.log(JSON.stringify({ at: new Date().toISOString(), ...result }));
+      }
+      if (desired.revision !== lastRevision) {
+        console.log(JSON.stringify({ at: new Date().toISOString(), event: "paperboy.desired.applied", revision: desired.revision, refresh_interval_seconds: desired.refresh_interval_seconds, role }));
+        lastRevision = desired.revision;
+      }
+      observe(desired, source, extra);
     } catch (e) {
       console.error(`paperboy loop: ${e.message}`);
     }
-    await new Promise((r) => setTimeout(r, REFRESH_INTERVAL_S * 1000));
+    await new Promise((r) => setTimeout(r, 15000));
   }
 }
 
@@ -378,6 +427,22 @@ async function main() {
       result = { schema: p.schema, source: p.source, generated_at: p.generated_at, staleness_seconds: p.staleness_seconds, path: PROJECTION };
       break;
     }
+    case "desired": {
+      const { desired, source } = placement.readDesired(DATA_DIR);
+      result = { schema: desired.schema, source, node: HOLDER, role: assignmentFor(desired), desired };
+      break;
+    }
+    case "observed": {
+      const { desired, source } = placement.readDesired(DATA_DIR);
+      result = observe(desired, source);
+      break;
+    }
+    case "plan": {
+      const { desired } = placement.readDesired(DATA_DIR);
+      const nodes = arg ? JSON.parse(fs.readFileSync(arg, "utf8")) : [];
+      result = placement.planPlacement(desired, nodes);
+      break;
+    }
     case "loop":
       await loop();
       return;
@@ -397,4 +462,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { isPrivate, withStaleness, absent };
+module.exports = { isPrivate, withStaleness, absent, assignmentFor, observe };

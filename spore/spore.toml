@@ -26,7 +26,7 @@ schema = 1
 id = "dev.fpl.paperboy"
 name = "paperboy"
 title = "Paperboy"
-version = "0.2.0"
+version = "0.3.0"
 license = "MIT"
 summary = "RSS/Atom feeder: Feedly + OPML subscriptions, conditional-GET refresh, tier-3 reading projection and new-article events"
 homepage = "https://github.com/FuturePresentLabs/paperboy"
@@ -67,6 +67,8 @@ tiles = { path = "tiles.json", media_type = "application/json" }
 replication = { path = "replication.json", media_type = "application/json" }
 selection = { path = "selection.json", media_type = "application/json" }
 adapter = { path = "tools/paperboy-node.js", media_type = "text/javascript" }
+placement = { path = "tools/paperboy-placement.js", media_type = "text/javascript" }
+soil-placement = { path = "soil/paperboy.soil", media_type = "text/plain" }
 docs = { path = "docs/man.md", media_type = "text/markdown" }
 fixture-projection = { path = "fixtures/projection.json", media_type = "application/json" }
 
