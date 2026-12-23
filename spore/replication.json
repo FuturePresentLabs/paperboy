@@ -1,0 +1,14 @@
+{
+  "schema": "paperboy.spore.replication@1",
+  "spore": "dev.fpl.paperboy",
+  "note": "Extension asset: loam manifest is deny-unknown-fields and has no replica/leader section today; desired state authority is the selection record, this declares package capability.",
+  "read_replicas": "stateless; any eligible owner-trust node; health-qualified before counting; serve last Records projection with staleness_seconds explicit",
+  "writer": "single-active leader lease, monotonic fencing token; fenced-out writes/events rejected; idempotency keys on events (paperboy.article.new:<stable-article-id>)",
+  "writer_binding": "per-person paperboy state + Feedly token bound to a Geode lease (geode://fungos/<person>/feedly); token injected at exec, never in guest/state/logs",
+  "health_operation": "paperboy.health",
+  "health_schema": "paperboy.health@1",
+  "generation_retention": 2,
+  "drift_repair": "doctor digest_mismatch -> repair/rollback to known-good generation; single-generation no_known_good is typed blocker",
+  "upgrade": "update retains previous generation; rollback restores exact previous digest",
+  "uninstall": "removes generations, preserves user data (state/projection/events)"
+}
