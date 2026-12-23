@@ -102,3 +102,26 @@ with `paperboy import` / `paperboy surf import`.
 - Projection/events are files today; live Unibus/Records publish,
   Canvas/Mu rendering proof, and the live Surf Feedly session on
   Neo are separate lanes, unverified here.
+
+## Placement (Mycelium-owned, Soil-managed)
+
+Desired state authority is Soil/Records: collection
+`personal:paperboy`, id `selection`, schema
+`paperboy.spore.selection@1` (placement metadata only; tier-3
+reading data never enters that book). Load `soil/paperboy.soil`
+in the Loam image, then one REPL form edits placement:
+
+    (paperboy/set-refresh-interval! 600)
+    (paperboy/set-replicas! 3)
+    (paperboy/desired)
+
+Each edit is a Records compare-and-swap; the revision bumps and
+node adapters reconcile interval/role from the desired document
+delivered over the Loam IPC seam (`desired.json` in the data dir
+today, written by the host publisher; typed operations are the
+contract). Adapters report `observed.json` (revision applied,
+role, freshness TTL, provenance) and never decide placement.
+Rollback: remove `desired.json`; the adapter returns to
+env/systemd defaults exactly. Q6 remainder: sign/publish,
+selection consumer in enrollment, lease gossip, personal-book
+binding into the image, operations invocation over Loam IPC.

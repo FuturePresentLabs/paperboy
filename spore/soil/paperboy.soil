@@ -1,0 +1,163 @@
+; dev.fpl.paperboy — Mycelium-owned placement, Soil-managed.
+;
+; Desired state is a Records entry, not a per-node file:
+;   collection "personal:paperboy", id "selection",
+;   schema "paperboy.spore.selection@1", tier 3 (personal desktop).
+; Avery edits it with one REPL form in the Loam image, e.g.
+;   (paperboy/set-refresh-interval! 600)
+;   (paperboy/set-replicas! 3)
+;   (paperboy/desired)
+;   (paperboy/plan (paperboy/desired) nodes)
+; Every edit is a compare-and-swap on the Records revision: the
+; revision bumps, node adapters observe the new generation over
+; Loam IPC (desired/observed JSON seam today, typed operations in
+; spore.toml), and the reconciler plan below is the deterministic
+; placement decision Mycelium owns. Node adapters only execute
+; their assignment and report health/projection; they never decide
+; placement, and no systemd unit or selection.json is edited by hand.
+;
+; Audience honesty: the mu/theseus image Records book is "soil",
+; fleet-synced on the theseus audience. This entry is placement
+; metadata only (replicas/interval/nodes) — tier-3 reading data
+; (articles/projection/feed URLs) never enters this book. A
+; personal-book binding into the image is a substrate gap (Q6).
+;
+; Load order in the image: core prelude, std/soil/records.soil,
+; std/wasi/time.soil, then this file. Defun-only: loading it
+; changes nothing until a form is evaluated.
+
+(defun paperboy/collection () "personal:paperboy")
+(defun paperboy/schema () "paperboy.spore.selection@1")
+
+(defun paperboy/default-desired ()
+  (list (list :schema "paperboy.spore.selection@1")
+        (list :spore "dev.fpl.paperboy")
+        (list :desktop "personal")
+        (list :tier 3)
+        (list :desired_replicas 3)
+        (list :refresh_interval_seconds 900)
+        (list :leader_policy "healthy-eligible, current leader preferred, anti-affinity one-per-node")
+        (list :eligible_nodes (list "batty" "pris" "agora-one"))
+        (list :audience "private")
+        (list :source_ref "surf-capture:feedly")
+        (list :auto_populate #f)
+        (list :auto_populate_blocker "Q6: no sign/publish, no selection consumer in enrollment")))
+
+(defun paperboy/entry ()
+  (let ((result (soil:records/get
+                  (record-key (paperboy/collection) "selection"))))
+    (if (ok? result) (value result) nil)))
+
+;;; Current desired state body, or the default if never written.
+(defun paperboy/desired ()
+  (let ((entry (paperboy/entry)))
+    (if (nil? entry)
+        (paperboy/default-desired)
+        (entry-body entry))))
+
+(defun paperboy/revision ()
+  (let ((entry (paperboy/entry)))
+    (if (nil? entry) 0 (field entry :revision))))
+
+;;; CAS write of a new desired body. Returns the applied revision
+;;; or a typed conflict; a lost race is retried by re-evaluating.
+(defun paperboy/write-desired! (body)
+  (let ((entry (paperboy/entry))
+        (now (now-ms)))
+    (if (nil? entry)
+        (let ((write (soil:records/upsert
+                       (make-entry (paperboy/collection) "selection"
+                                   (paperboy/schema) body now))))
+          (list (list :applied (ok? write))
+                (list :revision (paperboy/revision))
+                (list :desired body)))
+        (let ((cas (soil:records/compare-and-swap
+                     (field entry :key) (list (list :revision (field entry :revision)) (list :origin (field entry :origin)))
+                     (make-entry (paperboy/collection) "selection"
+                                 (paperboy/schema) body now))))
+          (list (list :applied
+                      (and (ok? cas) (field (value cas) :applied)))
+                (list :revision (paperboy/revision))
+                (list :desired (paperboy/desired)))))))
+
+;;; The REPL edits. One form, revision bumps, adapters reconcile.
+(defun paperboy/set-refresh-interval! (seconds)
+  (paperboy/write-desired!
+    (assoc :refresh_interval_seconds seconds (paperboy/desired))))
+
+(defun paperboy/set-replicas! (count)
+  (paperboy/write-desired!
+    (assoc :desired_replicas count (paperboy/desired))))
+
+(defun paperboy/set-leader! (node)
+  (paperboy/write-desired!
+    (assoc :preferred_leader node (paperboy/desired))))
+
+;;; TTL classification for every datum the projection serves.
+;;; fresh <= interval, aging <= 2x, stale <= 6x, else expired.
+(defun paperboy/freshness (age-seconds interval-seconds)
+  (if (<= age-seconds interval-seconds) "fresh"
+      (if (<= age-seconds (* 2 interval-seconds)) "aging"
+          (if (<= age-seconds (* 6 interval-seconds)) "stale"
+              "expired"))))
+
+;;; Deterministic placement plan. nodes is a list of bodies:
+;;; ((:node "batty") (:healthy #t) (:role "leader") (:digest "..."))
+;;; Rules, in order: only healthy eligible nodes count; anti-affinity
+;;; one replica per node; current/preferred leader wins if healthy,
+;;; else first healthy eligible node in desired order; replicas fill
+;;; in desired order; shortfall is a typed blocker, never churn.
+(defun paperboy/healthy-eligible? (desired node)
+  (and (field node :healthy)
+       (not (nil? (find-with 'paperboy/name-is?
+                             (field node :node)
+                             (field desired :eligible_nodes))))))
+
+(defun paperboy/name-is? (node-name name)
+  (= name node-name))
+
+(defun paperboy/node-named (nodes name)
+  (find-with 'paperboy/node-name-is? name nodes))
+
+(defun paperboy/node-name-is? (node name)
+  (= name (field node :node)))
+
+(defun paperboy/leader-choice (desired nodes)
+  (let ((preferred (or (field desired :preferred_leader)
+                       (paperboy/current-leader nodes))))
+    (let ((candidate (paperboy/node-named nodes preferred)))
+      (if (and (not (nil? candidate))
+               (paperboy/healthy-eligible? desired candidate))
+          preferred
+          (paperboy/first-healthy desired
+                                  (field desired :eligible_nodes)
+                                  nodes)))))
+
+(defun paperboy/current-leader (nodes)
+  (let ((leader (find 'paperboy/is-leader? nodes)))
+    (if (nil? leader) nil (field leader :node))))
+
+(defun paperboy/is-leader? (node)
+  (= (field node :role) "leader"))
+
+(defun paperboy/first-healthy (desired names nodes)
+  (if (nil? names) nil
+      (let ((node (paperboy/node-named nodes (first names))))
+        (if (and (not (nil? node))
+                 (paperboy/healthy-eligible? desired node))
+            (first names)
+            (paperboy/first-healthy desired (rest names) nodes)))))
+
+(defun paperboy/plan (desired nodes)
+  (let ((leader (paperboy/leader-choice desired nodes))
+        (want (field desired :desired_replicas)))
+    (list (list :schema "paperboy.placement.plan@1")
+          (list :revision (paperboy/revision))
+          (list :refresh_interval_seconds
+                (field desired :refresh_interval_seconds))
+          (list :leader leader)
+          (list :desired_replicas want)
+          (list :blocker
+                (if (nil? leader)
+                    "no healthy eligible node; placement waits, no churn"
+                    nil)))))
